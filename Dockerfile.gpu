@@ -1,10 +1,15 @@
-# Imagen con nnU-Net y CUDA. Monta el modelo en /models y define NNUNET_MODEL_DIR.
+# Imagen con CUDA y el nnU-Net de autoPET III (DKFZ). Los pesos (3,8 GB) se montan en /models
+# tras ejecutar tools/setup_model.sh en el host, y NNUNET_MODEL_DIR apunta a su carpeta.
 FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv
+RUN git clone --depth 1 https://github.com/MIC-DKFZ/autopet-3-submission.git /opt/autopet3 \
+ && pip install --no-cache-dir -e /opt/autopet3
 COPY backend/requirements*.txt backend/
 RUN pip install --no-cache-dir -r backend/requirements-gpu.txt
 COPY backend backend
 COPY frontend frontend
+COPY tools tools
 ENV DATA_DIR=/data SEG_ENGINE=nnunet nnUNet_raw=/tmp nnUNet_preprocessed=/tmp nnUNet_results=/models
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8000"]

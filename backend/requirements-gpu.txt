@@ -1,3 +1,5 @@
 -r requirements.txt
 torch>=2.4
-nnunetv2>=2.5
+matplotlib>=3.8
+# nnunetv2 se instala desde el repositorio de autoPET III (trae autoPET3_Trainer):
+#   bash tools/setup_model.sh
