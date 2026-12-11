@@ -1,0 +1,8 @@
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      ANON_SALT: ${ANON_SALT:-cambiar-esta-sal}
+      SEG_ENGINE: threshold
+    volumes: ["./data:/data"]

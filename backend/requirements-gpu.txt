@@ -1,0 +1,3 @@
+-r requirements.txt
+torch>=2.4
+nnunetv2>=2.5

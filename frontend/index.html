@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Segmentación de lesiones PET</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #1d2433; background: #f5f6f8; }
+    body { margin: 0; display: grid; grid-template-columns: 340px 1fr; height: 100vh; }
+    aside { padding: 1.25rem; background: #fff; border-right: 1px solid #dde1e7; overflow-y: auto; }
+    main { position: relative; background: #000; }
+    canvas { width: 100%; height: 100%; display: block; }
+    h1 { font-size: 1.1rem; margin: 0 0 .25rem; }
+    .warn { font-size: .8rem; background: #fff4e0; border: 1px solid #f0c674; padding: .5rem; border-radius: 6px; }
+    button { padding: .5rem .9rem; border: 0; border-radius: 6px; background: #2457c5; color: #fff; cursor: pointer; }
+    button:disabled { background: #9aa6bd; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; margin-top: .5rem; }
+    th, td { text-align: right; padding: .25rem; border-bottom: 1px solid #eee; }
+    th:first-child, td:first-child { text-align: left; }
+    .kpi { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .75rem; }
+    .kpi div { background: #f0f3f9; border-radius: 6px; padding: .5rem; }
+    .kpi b { display: block; font-size: 1.2rem; }
+    label { font-size: .85rem; }
+  </style>
+</head>
+<body>
+<aside>
+  <h1>Segmentación de lesiones PET</h1>
+  <p class="warn">Herramienta de investigación. No apta para diagnóstico. Sube solo estudios anonimizados con <code>tools/anonymize_local.py</code>.</p>
+  <p><input type="file" id="file" accept=".zip"></p>
+  <button id="send">Subir y segmentar</button>
+  <p id="status"></p>
+  <div id="results" hidden>
+    <div class="kpi">
+      <div>MTV<b id="mtv"></b>ml</div>
+      <div>TLG<b id="tlg"></b>g</div>
+      <div>SUVmax<b id="suvmax"></b></div>
+      <div>Lesiones<b id="nles"></b></div>
+    </div>
+    <p><label>Opacidad máscara <input type="range" id="opacity" min="0" max="1" step="0.05" value="0.6"></label></p>
+    <p><label><input type="checkbox" id="showct" checked> Mostrar CT</label></p>
+    <table><thead><tr><th>#</th><th>Vol (ml)</th><th>SUVmax</th><th>TLG</th></tr></thead><tbody id="lesions"></tbody></table>
+    <p><a id="dlmask" href="#">Descargar máscara (NIfTI)</a></p>
+  </div>
+</aside>
+<main><canvas id="gl"></canvas></main>
+
+<script type="module">
+  import { Niivue } from "https://esm.sh/@niivue/niivue@0.69.0";
+
+  const nv = new Niivue({ backColor: [0, 0, 0, 1], show3Dcrosshair: true });
+  await nv.attachTo("gl");
+  nv.setSliceType(nv.sliceTypeMultiplanar);
+
+  const $ = (id) => document.getElementById(id);
+  let studyId = null, hasCt = false;
+
+  $("send").onclick = async () => {
+    const f = $("file").files[0];
+    if (!f) return alert("Elige un .zip con las series PET y CT");
+    $("send").disabled = true;
+    $("status").textContent = "Subiendo…";
+    const fd = new FormData(); fd.append("file", f);
+    const r = await fetch("/api/studies", { method: "POST", body: fd });
+    if (!r.ok) { $("status").textContent = "Error: " + (await r.text()); $("send").disabled = false; return; }
+    studyId = (await r.json()).id;
+    poll();
+  };
+
+  async function poll() {
+    const s = await (await fetch(`/api/studies/${studyId}`)).json();
+    $("status").textContent = "Estado: " + s.state + (s.error ? " (" + s.error + ")" : "");
+    if (s.state === "listo") { hasCt = s.has_ct; show(s.metrics); $("send").disabled = false; }
+    else if (s.state === "error") { $("send").disabled = false; }
+    else setTimeout(poll, 2000);
+  }
+
+  async function loadVolumes() {
+    const base = `/api/studies/${studyId}`;
+    const vols = [];
+    if (hasCt && $("showct").checked) vols.push({ url: `${base}/ct`, name: "ct.nii.gz", colormap: "gray", cal_min: -300, cal_max: 400 });
+    vols.push({ url: `${base}/pet`, name: "pet.nii.gz", colormap: hasCt && $("showct").checked ? "hot" : "gray",
+                cal_min: 0, cal_max: 8, opacity: hasCt && $("showct").checked ? 0.5 : 1 });
+    vols.push({ url: `${base}/mask`, name: "mask.nii.gz", colormap: "green", cal_min: 0, cal_max: 1, opacity: +$("opacity").value });
+    await nv.loadVolumes(vols);
+  }
+
+  async function show(m) {
+    $("results").hidden = false;
+    $("mtv").textContent = m.mtv_ml.toFixed(1);
+    $("tlg").textContent = m.tlg.toFixed(1);
+    $("suvmax").textContent = m.suv_max.toFixed(1);
+    $("nles").textContent = m.n_lesions;
+    $("lesions").innerHTML = m.lesions.map((l, i) =>
+      `<tr data-c="${l.center_voxel_zyx}"><td>${i + 1}</td><td>${l.volume_ml.toFixed(2)}</td><td>${l.suv_max.toFixed(1)}</td><td>${l.tlg.toFixed(1)}</td></tr>`).join("");
+    $("dlmask").href = `/api/studies/${studyId}/mask`;
+    await loadVolumes();
+  }
+
+  // Clic en una lesión: mueve el cursor a su centro.
+  $("lesions").onclick = (e) => {
+    const tr = e.target.closest("tr"); if (!tr) return;
+    const [z, y, x] = tr.dataset.c.split(",").map(Number);
+    const pet = nv.volumes.find((v) => v.name === "pet.nii.gz");
+    const dims = pet.hdr.dims;
+    nv.scene.crosshairPos = [x / (dims[1] - 1), y / (dims[2] - 1), z / (dims[3] - 1)];
+    nv.updateGLVolume();
+  };
+  $("opacity").oninput = () => { const m = nv.volumes.at(-1); if (m) { m.opacity = +$("opacity").value; nv.updateGLVolume(); } };
+  $("showct").onchange = () => studyId && loadVolumes();
+</script>
+</body>
+</html>

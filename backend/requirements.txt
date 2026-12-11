@@ -1,0 +1,7 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydicom>=3.0
+SimpleITK>=2.4
+numpy>=1.26
+scipy>=1.13
