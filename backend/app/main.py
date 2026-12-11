@@ -9,12 +9,11 @@ import zipfile
 from pathlib import Path
 
 import pydicom
-import SimpleITK as sitk
 from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import dicom_io, inference, metrics
+from . import pipeline
 from .anonymize import anonymize_dataset
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/tmp/pet-seg-data"))
@@ -52,18 +51,9 @@ def _process(d: Path) -> None:
                     f.unlink()
                     continue
                 anonymize_dataset(ds, ANON_SALT).save_as(f)
-        pet, ct = dicom_io.load_study(dicom_dir)
-        sitk.WriteImage(pet, str(d / "pet_suv.nii.gz"))
-        if ct is not None:
-            sitk.WriteImage(ct, str(d / "ct.nii.gz"))
-        mask = inference.segment(pet, ct)
-        sitk.WriteImage(mask, str(d / "mask.nii.gz"))
-        result = metrics.lesion_metrics(dicom_io.to_numpy(pet), inference.as_array(mask),
-                                        pet.GetSpacing())
-        result["engine"] = inference.ENGINE
-        (d / "metrics.json").write_text(json.dumps(result, indent=2))
+        result = pipeline.run(dicom_dir, d)
         shutil.rmtree(dicom_dir, ignore_errors=True)  # no guardamos los DICOM originales
-        _set_status(d, state="listo", has_ct=ct is not None)
+        _set_status(d, state="listo", has_ct=result["has_ct"])
     except Exception as e:  # noqa: BLE001
         _set_status(d, state="error", error=str(e))
 

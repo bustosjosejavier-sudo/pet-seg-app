@@ -49,23 +49,57 @@ python tools/anonymize_local.py /ruta/dicom_pacs /ruta/anonimizados --salt "fras
 
 Sube a la web los `.zip` de `/ruta/anonimizados/<código>/`. Nunca subas `correspondencias.csv`.
 
-## Con nnU-Net (GPU)
+## Modelo: nnU-Net ganador de autoPET III
+
+Se usa el modelo del equipo LesionTracer (DKFZ), ganador de autoPET III. Está entrenado con
+FDG y PSMA, y en el conjunto de prueba del reto obtuvo un Dice de ≈0,77 en FDG.
+
+- Código: [MIC-DKFZ/autopet-3-submission](https://github.com/MIC-DKFZ/autopet-3-submission) (Apache-2.0).
+- Pesos: [zenodo.org/records/14007247](https://zenodo.org/records/14007247) (CC BY 4.0, 3,8 GB, 5 folds).
+- Cita: Rokuss M. et al., [arXiv:2409.09478](https://arxiv.org/abs/2409.09478).
+- Entrada: canal 0 = CT remuestreada al PET, canal 1 = PET en SUV (lo hace `dicom_io.py`).
+- Hardware: GPU NVIDIA con CUDA. Recomendamos 24 GB; con menos memoria puede funcionar, pero más lento.
+
+### Prueba con 5 a 10 estudios propios (en la máquina con GPU)
+
+```bash
+# 1. En el hospital: anonimizar
+python tools/anonymize_local.py /ruta/dicom /ruta/anonimizados --salt "frase secreta"
+
+# 2. En la máquina con GPU: instalar el modelo (una vez)
+pip install -r backend/requirements-gpu.txt
+bash tools/setup_model.sh models          # imprime la carpeta del modelo
+export SEG_ENGINE=nnunet NNUNET_MODEL_DIR=<carpeta impresa>
+export nnUNet_raw=/tmp nnUNet_preprocessed=/tmp nnUNet_results=models
+
+# 3. Segmentar en lote
+python tools/batch_predict.py /ruta/anonimizados /ruta/resultados
+```
+
+`resultados/resumen.csv` tiene una fila por estudio (lesiones, MTV, TLG, SUVmax, tiempo), con una
+columna `revision_medica` vacía para que el médico la complete. Por cada estudio se generan
+`mip.png` (MIP con la máscara en verde) y los NIfTI, que se pueden abrir y corregir en 3D Slicer.
+
+En qué fijarse durante la revisión: lesiones que el modelo no detectó, captación fisiológica
+marcada como lesión (cerebro, corazón, riñones, vejiga, grasa parda) y bordes demasiado amplios
+o demasiado ajustados.
+
+### Docker con GPU
 
 ```bash
 docker build -f Dockerfile.gpu -t pet-seg-gpu .
 docker run --gpus all -p 8000:8000 -v $PWD/models:/models -v $PWD/data:/data \
-  -e NNUNET_MODEL_DIR=/models/<carpeta_del_modelo> -e NNUNET_FOLDS=0,1,2,3,4 \
-  -e ANON_SALT="..." pet-seg-gpu
+  -e NNUNET_MODEL_DIR=/models/<carpeta_del_modelo> -e ANON_SALT="..." pet-seg-gpu
 ```
 
-Variables: `SEG_ENGINE` (`nnunet` | `threshold`), `NNUNET_MODEL_DIR`, `NNUNET_FOLDS`,
-`NNUNET_CHECKPOINT`, `NNUNET_CHANNELS` (por defecto `ct,pet`), `SUV_THRESHOLD`, `DATA_DIR`, `ANON_SALT`.
+Variables: `SEG_ENGINE` (`nnunet` | `threshold`), `NNUNET_MODEL_DIR`, `NNUNET_FOLDS` (por defecto
+`auto` = todos), `NNUNET_CHECKPOINT`, `NNUNET_CHANNELS` (por defecto se lee de `dataset.json`, si
+no `ct,pet`), `NNUNET_LESION_LABEL` (por defecto 1), `SUV_THRESHOLD`, `DATA_DIR`, `ANON_SALT`.
 
 ## Plan de trabajo con los datos propios (≈1.000 estudios FDG, sin contornos)
 
-1. **Modelo inicial**: nnU-Net entrenado en el conjunto público autoPET (FDG PET/CT, >1.000 estudios
-   anotados). Usar pesos publicados por los participantes del reto (verificar licencia) o entrenar
-   uno propio con autoPET.
+1. **Modelo inicial**: nnU-Net ganador de autoPET III (ver arriba). Probarlo primero con 5 a 10
+   estudios propios para ver cómo funciona con nuestro escáner.
 2. **Pre-anotación**: pasar los 1.000 estudios por el modelo para obtener contornos preliminares.
 3. **Revisión médica**: un médico nuclear corrige 100–200 estudios (con 3D Slicer, o con la
    edición en el visor web cuando se añada).
