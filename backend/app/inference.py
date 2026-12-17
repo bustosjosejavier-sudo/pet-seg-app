@@ -36,7 +36,9 @@ if MODEL_DIR and "NNUNET_CHANNELS" not in os.environ:
         _names = json.loads(_ds.read_text()).get("channel_names", {})
         _order = ["pet" if "PET" in v.upper() or "PT" == v.upper() else "ct" if "CT" in v.upper() else ""
                   for _, v in sorted(_names.items(), key=lambda kv: int(kv[0]))]
-        if _order and all(_order):
+        # Solo si los nombres son inequívocos: el modelo de autoPET III llama "CT" a ambos
+        # canales (normalización tipo CT también para el PET), y ahí vale el orden por defecto.
+        if _order and all(_order) and len(set(_order)) == len(_order):
             CHANNEL_ORDER = _order
 SUV_THRESHOLD = float(os.environ.get("SUV_THRESHOLD", "4.0"))
 
