@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -40,13 +41,40 @@ def find_series(root: Path) -> dict[str, Series]:
     return series
 
 
-def pick_pet_ct(series: dict[str, Series]) -> tuple[Series, Series | None]:
-    """Elige la serie PET y la CT con más cortes."""
+def describe(s: Series) -> str:
+    return str(getattr(s.first, "SeriesDescription", "") or "")
+
+
+def _pet_score(s: Series) -> tuple:
+    """Prefiere series originales (no MIP/derivadas), con corrección de atenuación, y más cortes."""
+    image_type = [str(t).upper() for t in getattr(s.first, "ImageType", [])]
+    corrected = [str(t).upper() for t in getattr(s.first, "CorrectedImage", [])]
+    desc = describe(s).upper()
+    original = "DERIVED" not in image_type and "MIP" not in desc
+    attn = "ATTN" in corrected or ("NAC" not in desc and not corrected)
+    return (original, attn, len(s.files))
+
+
+def pick_pet_ct(series: dict[str, Series], pet_hint: str | None = None
+                ) -> tuple[Series, Series | None]:
+    """Elige la serie PET y la CT.
+
+    PET: si `pet_hint` (o la variable PET_SERIES) está definido, la primera serie cuya
+    SeriesDescription lo contenga (sin distinguir mayúsculas). Si no, la mejor según `_pet_score`.
+    CT: la de más cortes.
+    """
     pets = [s for s in series.values() if s.modality == "PT"]
     cts = [s for s in series.values() if s.modality == "CT"]
     if not pets:
         raise ValueError("No se encontró ninguna serie PET (Modality=PT)")
-    pet = max(pets, key=lambda s: len(s.files))
+    pet_hint = pet_hint if pet_hint is not None else os.environ.get("PET_SERIES", "")
+    pet = None
+    if pet_hint:
+        matches = [s for s in pets if pet_hint.lower() in describe(s).lower()]
+        if matches:
+            pet = max(matches, key=_pet_score)
+    if pet is None:
+        pet = max(pets, key=_pet_score)
     ct = max(cts, key=lambda s: len(s.files)) if cts else None
     return pet, ct
 
@@ -107,9 +135,18 @@ def suv_factor(ds: pydicom.Dataset) -> float:
     return weight_kg * 1000.0 / decayed_dose
 
 
-def load_study(dicom_dir: Path) -> tuple[sitk.Image, sitk.Image | None]:
-    """Devuelve (PET en SUV, CT remuestreada a la malla del PET o None)."""
-    pet_s, ct_s = pick_pet_ct(find_series(dicom_dir))
+def load_study(dicom_dir: Path, info: dict | None = None) -> tuple[sitk.Image, sitk.Image | None]:
+    """Devuelve (PET en SUV, CT remuestreada a la malla del PET o None).
+
+    Si se pasa `info`, se rellena con las series usadas y las PET disponibles.
+    """
+    all_series = find_series(dicom_dir)
+    pet_s, ct_s = pick_pet_ct(all_series)
+    if info is not None:
+        info["serie_pet"] = describe(pet_s)
+        info["serie_ct"] = describe(ct_s) if ct_s else ""
+        info["series_pet_disponibles"] = sorted(
+            f"{describe(s)} ({len(s.files)} cortes)" for s in all_series.values() if s.modality == "PT")
     pet = sitk.Cast(read_volume(pet_s), sitk.sitkFloat32) * suv_factor(pet_s.first)
     ct = None
     if ct_s is not None:

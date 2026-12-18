@@ -67,3 +67,42 @@ def test_api_end_to_end(study, tmp_path, monkeypatch):
     assert client.get(f"/api/studies/{sid}/mask").status_code == 200
     assert not (tmp_path / "data" / sid / "dicom").exists()
     assert client.delete(f"/api/studies/{sid}").status_code == 200
+
+
+def test_small_lesions_flagged_for_review():
+    suv = np.ones((20, 20, 20), dtype=np.float32)
+    mask = np.zeros_like(suv, dtype=np.uint8)
+    mask[2:4, 2:4, 2:4] = 1          # 8 vóxeles de 4 mm = 0,512 ml -> revisar
+    mask[10:16, 10:16, 10:16] = 1    # 216 vóxeles = 13,8 ml -> firme
+    suv[mask > 0] = 5.0
+    m = metrics.lesion_metrics(suv, mask, (4.0, 4.0, 4.0))
+    assert m["n_lesions"] == 2 and m["n_revisar"] == 1
+    assert m["mtv_ml_sin_revisar"] == pytest.approx(13.824, rel=1e-3)
+    assert m["mtv_ml"] == pytest.approx(13.824 + 0.512, rel=1e-3)
+
+
+def test_pet_series_choice(tmp_path):
+    root = tmp_path / "study"
+    make_study(root)
+    # Añade una segunda serie PET derivada (MIP) con más cortes: no debe elegirse.
+    mip = root / "MIP"
+    mip.mkdir()
+    new_uid = pydicom.uid.generate_uid()
+    for i, f in enumerate(sorted((root / "PT").glob("*.dcm")) * 2):
+        ds = pydicom.dcmread(f)
+        ds.SeriesInstanceUID = new_uid
+        ds.SOPInstanceUID = pydicom.uid.generate_uid()
+        ds.SeriesDescription = "PET MIP"
+        ds.ImageType = ["DERIVED", "SECONDARY"]
+        ds.save_as(mip / f"{i:03d}.dcm")
+    for f in (root / "PT").glob("*.dcm"):
+        ds = pydicom.dcmread(f)
+        ds.SeriesDescription = "PET AC"
+        ds.save_as(f)
+    info = {}
+    dicom_io.load_study(root, info)
+    assert info["serie_pet"] == "PET AC"
+    assert len(info["series_pet_disponibles"]) == 2
+    s = dicom_io.find_series(root)
+    pet, _ = dicom_io.pick_pet_ct(s, pet_hint="mip")
+    assert dicom_io.describe(pet) == "PET MIP"
