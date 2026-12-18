@@ -71,8 +71,11 @@ def main() -> None:
             m = pipeline.run(study, out)
             save_mip(out)
             row = {"estudio": name, "estado": "ok", "n_lesiones": m["n_lesions"],
-                   "mtv_ml": m["mtv_ml"], "tlg": m["tlg"], "suv_max": m["suv_max"],
-                   "tiene_ct": m["has_ct"]}
+                   "n_revisar": m["n_revisar"], "mtv_ml": m["mtv_ml"],
+                   "mtv_ml_sin_revisar": m["mtv_ml_sin_revisar"], "tlg": m["tlg"],
+                   "suv_max": m["suv_max"], "tiene_ct": m["has_ct"],
+                   "serie_pet": m.get("serie_pet", ""),
+                   "n_series_pet": len(m.get("series_pet_disponibles", []))}
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             row = {"estudio": name, "estado": f"error: {e}"}
@@ -81,8 +84,8 @@ def main() -> None:
         print(f"[{i}/{len(studies)}] {name}: {row['estado']} ({row['segundos']} s)")
 
     dst.mkdir(parents=True, exist_ok=True)
-    fields = ["estudio", "estado", "n_lesiones", "mtv_ml", "tlg", "suv_max", "tiene_ct", "segundos",
-              "revision_medica"]
+    fields = ["estudio", "estado", "n_lesiones", "n_revisar", "mtv_ml", "mtv_ml_sin_revisar", "tlg",
+              "suv_max", "tiene_ct", "serie_pet", "n_series_pet", "segundos", "revision_medica"]
     with (dst / "resumen.csv").open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
         w.writeheader()

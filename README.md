@@ -94,7 +94,10 @@ docker run --gpus all -p 8000:8000 -v $PWD/models:/models -v $PWD/data:/data \
 
 Variables: `SEG_ENGINE` (`nnunet` | `threshold`), `NNUNET_MODEL_DIR`, `NNUNET_FOLDS` (por defecto
 `auto` = todos), `NNUNET_CHECKPOINT`, `NNUNET_CHANNELS` (por defecto se lee de `dataset.json`, si
-no `ct,pet`), `NNUNET_LESION_LABEL` (por defecto 1), `SUV_THRESHOLD`, `DATA_DIR`, `ANON_SALT`.
+no `ct,pet`), `NNUNET_LESION_LABEL` (por defecto 1), `SUV_THRESHOLD`, `DATA_DIR`, `ANON_SALT`,
+`PET_SERIES` (texto que debe contener la SeriesDescription del PET a usar, p. ej. `AC`; si no,
+se prefiere la serie original con corrección de atenuación y más cortes), `REVIEW_MAX_ML`
+(lesiones menores se marcan "revisar", por defecto 1 ml).
 
 ## Plan de trabajo con los datos propios (≈1.000 estudios FDG, sin contornos)
 
@@ -106,6 +109,16 @@ no `ct,pet`), `NNUNET_LESION_LABEL` (por defecto 1), `SUV_THRESHOLD`, `DATA_DIR`
 4. **Ajuste fino** del modelo con esos estudios corregidos y validación en un conjunto reservado
    (Dice, detección por lesión, error de MTV).
 5. **Despliegue en la nube** con GPU bajo demanda para inferencia.
+
+## Resultados de la primera prueba (10 pacientes propios, 17/12/2026)
+
+Modelo autoPET III sin ajustar, comparado con los informes médicos:
+- Pacientes positivos detectados: 6/6 (incluye lesiones con SUVmax 2,2 y 3,2).
+- Pacientes negativos sin falsos positivos: 2/4.
+- 4 falsos positivos, todos < 1 ml → se marcan "revisar" en vez de borrarse (hay lesiones reales
+  con SUV bajo, así que no se filtra por SUV).
+- Punto débil: tumor de pared vesical apenas detectado.
+- SUV calculado validado contra el del equipo (4,5 = 4,5).
 
 ## Pendiente
 

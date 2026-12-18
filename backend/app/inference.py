@@ -36,7 +36,9 @@ if MODEL_DIR and "NNUNET_CHANNELS" not in os.environ:
         _names = json.loads(_ds.read_text()).get("channel_names", {})
         _order = ["pet" if "PET" in v.upper() or "PT" == v.upper() else "ct" if "CT" in v.upper() else ""
                   for _, v in sorted(_names.items(), key=lambda kv: int(kv[0]))]
-        if _order and all(_order):
+        # Solo si los nombres son inequívocos: el modelo de autoPET III llama "CT" a ambos
+        # canales (normalización tipo CT también para el PET), y ahí vale el orden por defecto.
+        if _order and all(_order) and len(set(_order)) == len(_order):
             CHANNEL_ORDER = _order
 SUV_THRESHOLD = float(os.environ.get("SUV_THRESHOLD", "4.0"))
 
@@ -58,6 +60,10 @@ def _get_predictor():
     """Carga el modelo una sola vez por proceso (cargar 5 folds tarda)."""
     if not MODEL_DIR:
         raise RuntimeError("Falta NNUNET_MODEL_DIR")
+    # PyTorch >= 2.6 carga por defecto con weights_only=True y rechaza los checkpoints de
+    # nnU-Net (contienen escalares numpy). Los pesos de autoPET III son de fuente confiable
+    # (DKFZ, MD5 verificado en setup_model.sh). Se puede desactivar con TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=0.
+    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
     import torch
     from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 

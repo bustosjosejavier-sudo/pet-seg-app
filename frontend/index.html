@@ -39,7 +39,8 @@
     </div>
     <p><label>Opacidad máscara <input type="range" id="opacity" min="0" max="1" step="0.05" value="0.6"></label></p>
     <p><label><input type="checkbox" id="showct" checked> Mostrar CT</label></p>
-    <table><thead><tr><th>#</th><th>Vol (ml)</th><th>SUVmax</th><th>TLG</th></tr></thead><tbody id="lesions"></tbody></table>
+    <p id="serie" style="font-size:.8rem;color:#555"></p>
+    <table><thead><tr><th>#</th><th>Vol (ml)</th><th>SUVmax</th><th>TLG</th><th></th></tr></thead><tbody id="lesions"></tbody></table>
     <p><a id="dlmask" href="#">Descargar máscara (NIfTI)</a></p>
   </div>
 </aside>
@@ -92,7 +93,8 @@
     $("suvmax").textContent = m.suv_max.toFixed(1);
     $("nles").textContent = m.n_lesions;
     $("lesions").innerHTML = m.lesions.map((l, i) =>
-      `<tr data-c="${l.center_voxel_zyx}"><td>${i + 1}</td><td>${l.volume_ml.toFixed(2)}</td><td>${l.suv_max.toFixed(1)}</td><td>${l.tlg.toFixed(1)}</td></tr>`).join("");
+      `<tr data-c="${l.center_voxel_zyx}"><td>${i + 1}</td><td>${l.volume_ml.toFixed(2)}</td><td>${l.suv_max.toFixed(1)}</td><td>${l.tlg.toFixed(1)}</td><td title="Lesión pequeña: revisar">${l.revisar ? "⚠️ revisar" : ""}</td></tr>`).join("");
+    $("serie").textContent = m.serie_pet ? `Serie PET: ${m.serie_pet}` + (m.series_pet_disponibles?.length > 1 ? ` (hay ${m.series_pet_disponibles.length})` : "") : "";
     $("dlmask").href = `/api/studies/${studyId}/mask`;
     await loadVolumes();
   }
